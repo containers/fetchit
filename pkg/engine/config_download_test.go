@@ -78,8 +78,8 @@ func TestConfigDownloadUpdateAndBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "token temporary-token" {
-			t.Error("missing token authentication")
+		if got := r.Header.Get("Authorization"); got != "Bearer temporary-token" {
+			t.Errorf("unexpected authorization header: %q", got)
 		}
 		_, _ = w.Write([]byte(desired))
 	}))
@@ -105,6 +105,46 @@ func TestConfigDownloadUpdateAndBackup(t *testing.T) {
 	entries, _ := filepath.Glob(filepath.Join(filepath.Dir(defaultConfigPath), ".fetchit-config-*"))
 	if len(entries) != 0 {
 		t.Fatal("staged files leaked")
+	}
+}
+
+func TestConfigDownloadAuthHeaders(t *testing.T) {
+	configDownloadPaths(t)
+	for _, tc := range []struct {
+		name                    string
+		pat, username, password string
+		wantAuthorization       string
+		wantErr                 bool
+	}{
+		{name: "no credentials"},
+		{name: "pat uses bearer", pat: "temporary-token", wantAuthorization: "Bearer temporary-token"},
+		{name: "basic auth", username: "user", password: "pass", wantAuthorization: "Basic dXNlcjpwYXNz"},
+		{name: "basic auth overrides pat", pat: "temporary-token", username: "user", password: "pass", wantAuthorization: "Basic dXNlcjpwYXNz"},
+		{name: "pat with control characters", pat: "temporary-token\r\nX-Injected: 1", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Buffered so the handler never blocks, and the test goroutine reads
+			// the value the handler sent instead of sharing a variable.
+			headers := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				headers <- r.Header.Get("Authorization")
+				_, _ = w.Write([]byte("targetConfigs: []\n"))
+			}))
+			defer server.Close()
+			updated, err := downloadUpdateConfigFile(server.URL, false, true, tc.pat, tc.username, tc.password)
+			if tc.wantErr {
+				if err == nil || updated {
+					t.Fatalf("invalid token accepted: updated=%v err=%v", updated, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("download failed: %v", err)
+			}
+			if got := <-headers; got != tc.wantAuthorization {
+				t.Fatalf("authorization header = %q, want %q", got, tc.wantAuthorization)
+			}
+		})
 	}
 }
 
