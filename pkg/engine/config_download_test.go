@@ -78,8 +78,8 @@ func TestConfigDownloadUpdateAndBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "token temporary-token" {
-			t.Error("missing token authentication")
+		if got := r.Header.Get("Authorization"); got != "Bearer temporary-token" {
+			t.Errorf("unexpected authorization header: %q", got)
 		}
 		_, _ = w.Write([]byte(desired))
 	}))
@@ -105,6 +105,34 @@ func TestConfigDownloadUpdateAndBackup(t *testing.T) {
 	entries, _ := filepath.Glob(filepath.Join(filepath.Dir(defaultConfigPath), ".fetchit-config-*"))
 	if len(entries) != 0 {
 		t.Fatal("staged files leaked")
+	}
+}
+
+func TestConfigDownloadAuthHeaders(t *testing.T) {
+	configDownloadPaths(t)
+	for _, tc := range []struct {
+		name                    string
+		pat, username, password string
+		wantAuthorization       string
+	}{
+		{"no credentials", "", "", "", ""},
+		{"pat uses bearer", "temporary-token", "", "", "Bearer temporary-token"},
+		{"basic auth", "", "user", "pass", "Basic dXNlcjpwYXNz"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r.Header.Get("Authorization")
+				_, _ = w.Write([]byte("targetConfigs: []\n"))
+			}))
+			defer server.Close()
+			if _, err := downloadUpdateConfigFile(server.URL, false, true, tc.pat, tc.username, tc.password); err != nil {
+				t.Fatalf("download failed: %v", err)
+			}
+			if got != tc.wantAuthorization {
+				t.Fatalf("authorization header = %q, want %q", got, tc.wantAuthorization)
+			}
+		})
 	}
 }
 

@@ -84,6 +84,11 @@ Do not put credentials only inside ``configReload``. Bootstrap with a local
 config containing the authentication settings: the initial URL download before
 configuration is loaded does not have those credentials available.
 
+A PAT is sent to the configuration URL as an RFC 6750 ``Authorization: Bearer``
+header, which GitHub and other Git hosting services such as GitLab accept for
+their raw file and repository files APIs. Basic authentication is used when
+``gitAuth.username`` and ``gitAuth.password`` are set instead.
+
 Remote configuration and environment variables
 -----------------------------------------------
 

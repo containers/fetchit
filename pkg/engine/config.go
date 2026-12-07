@@ -194,8 +194,10 @@ func downloadUpdateConfigFile(urlStr string, existsAlready, initial bool, pat, u
 	if err != nil {
 		return false, fmt.Errorf("unable to create request: %v", err)
 	}
+	// Bearer (RFC 6750) is accepted by GitHub and by other Git hosting services
+	// such as GitLab, which reject the GitHub-specific "token" scheme.
 	if pat != "" {
-		req.Header.Add("Authorization", "token "+pat)
+		req.Header.Add("Authorization", "Bearer "+pat)
 		req.Header.Add("Accept", "application/vnd.github.v3+json")
 	}
 	if username != "" && password != "" {
