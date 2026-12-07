@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/spf13/viper"
 	"gopkg.in/yaml.v3"
@@ -197,9 +199,14 @@ func downloadUpdateConfigFile(urlStr string, existsAlready, initial bool, pat, u
 	// Bearer (RFC 6750) is accepted by GitHub and by other Git hosting services
 	// such as GitLab, which reject the GitHub-specific "token" scheme.
 	if pat != "" {
+		if strings.ContainsAny(pat, "\r\n") || strings.IndexFunc(pat, unicode.IsControl) != -1 {
+			return false, errors.New("personal access token contains control characters")
+		}
 		req.Header.Add("Authorization", "Bearer "+pat)
 		req.Header.Add("Accept", "application/vnd.github.v3+json")
 	}
+	// SetBasicAuth replaces any Authorization header set above, so basic
+	// authentication takes precedence when both credential sets are configured.
 	if username != "" && password != "" {
 		req.SetBasicAuth(username, password)
 	}
